@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b111b"><link rel="manifest" href="manifest.webmanifest"><title>PAYASI AI FOREX PRO</title>
+<style>
+:root{color-scheme:dark;--bg:#0b111b;--panel:#121d2b;--line:#26374a;--muted:#9aacc0;--green:#19c784;--red:#ff5968;--gold:#f5bd4f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4fc;font:14px system-ui,Arial}header{padding:18px 15px;background:#101a28;border-bottom:1px solid var(--line)}h1{font-size:20px;margin:0 0 5px}small,.muted{color:var(--muted)}main{max-width:900px;margin:auto;padding:12px}.panel,.pair{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;margin:10px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}input,select,button{background:#0b1420;color:#edf4fc;border:1px solid #34485e;border-radius:8px;padding:10px;font:inherit;min-width:0}button{background:#1767a5;border:0;font-weight:700;cursor:pointer}button.secondary{background:#27394d}button:disabled{opacity:.5}.status{font-size:12px;color:var(--gold);margin-top:8px}.pairhead{display:flex;justify-content:space-between;align-items:center}.pairhead b{font-size:17px}.signal{font-size:19px;font-weight:800}.call{color:var(--green)}.put{color:var(--red)}.none{color:var(--gold)}.prob{display:flex;gap:8px;margin:9px 0}.bar{height:8px;background:#29394a;border-radius:10px;overflow:hidden;margin-top:5px}.bar i{display:block;height:100%;background:var(--green)}.bar.red i{background:var(--red)}.prob>div{flex:1}.meta{font-size:12px;color:var(--muted);line-height:1.6}.reason{margin-top:8px;line-height:1.55}.tag{display:inline-block;border:1px solid #40546a;border-radius:20px;padding:3px 8px;margin:3px 3px 0 0;font-size:11px;color:#c7d6e6}.warn{color:var(--gold)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:520px){.grid{grid-template-columns:1fr}.row.stack>*{flex-basis:100%}}
+</style>
+</head>
+<body>
+<header><h1>PAYASI AI FOREX PRO</h1><small>Live Forex • Candle Psychology • Smart Money • IST</small></header>
+<main>
+<section class="panel">
+ <div class="row stack"><input id="key" type="password" placeholder="Twelve Data API Key डालें"><button id="save">Key Save</button><button class="secondary" id="scan">अभी Scan करें</button><button class="secondary" id="install" hidden>Install App</button></div>
+ <div class="row" style="margin-top:9px"><label>Auto Scan <select id="auto"><option value="60">हर 60 सेकंड</option><option value="120">हर 2 मिनट</option><option value="300">हर 5 मिनट</option></select></label><label>सिग्नल फिल्टर <select id="filter"><option value="70">High confidence ≥70%</option><option value="75">Strict ≥75%</option><option value="65">Balanced ≥65%</option></select></label></div>
+ <div class="status" id="status">API Key डालकर Save करें। Live data के बिना कोई सिग्नल नहीं बनेगा।</div>
+ <div class="meta">डेटा: Twelve Data 1-minute OHLC • 5m और 15m candles स्थानीय रूप से बनेंगी। Trend हर 15 मिनट के नए candle पर अपडेट होगा।</div>
+</section>
+<div class="row"><b>अगली कैंडल की संभावना</b><span class="muted" id="updated">अभी अपडेट नहीं</span></div>
+<div id="cards"></div>
+<section class="panel"><b>रणनीति कैसे काम करती है</b><div class="meta">
+15m EMA 20/50 + swing structure = trend filter; 1m/5m पर engulfing, pin bar, momentum, RSI और breakout/retest; पिछले swing के आसपास S/R, FVG, order block और liquidity sweep। कई confirmations मिलने पर ही CALL/PUT, अन्यथा NO TRADE।<br><br>
+<span class="warn">वॉल्यूम सीमा:</span> Spot Forex में केंद्रीकृत exchange volume नहीं होता। API यदि volume दे तो उसे दिखाया जाएगा; नहीं तो candle range/body आधारित activity proxy उपयोग होगा—इसे वास्तविक tick volume नहीं कहा जाएगा। संभावना ऐतिहासिक/तकनीकी संकेतों का heuristic score है, प्रमाणित win-rate नहीं।
+</div></section>
+</main>
+<script>
+const pairs=["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF"];
+let apiKey=localStorage.getItem("payasi_td_key")||"",timer=null,lastTrendRefresh=0,cache={};
+const $=id=>document.getElementById(id);
+$("key").value=apiKey;
+$("save").onclick=()=>{apiKey=$("key").value.trim();localStorage.setItem("payasi_td_key",apiKey);$("status").textContent=apiKey?"API Key इस ब्राउज़र में सेव है।":"API Key हटाई गई।"};
+$("scan").onclick=()=>runScan();
+$("auto").onchange=()=>{if(timer)clearInterval(timer);timer=setInterval(runScan,Number($("auto").value)*1000)};
+timer=setInterval(runScan,60000);
+function avg(a,n){if(a.length<n)return null;return a.slice(-n).reduce((s,x)=>s+x,0)/n}
+function ema(a,n){if(a.length<n)return null;let k=2/(n+1),v=a.slice(0,n).reduce((s,x)=>s+x,0)/n;for(let i=n;i<a.length;i++)v=a[i]*k+v*(1-k);return v}
+function rsi(c,n=14){if(c.length<n+1)return 50;let g=0,l=0;for(let i=c.length-n;i<c.length;i++){let d=c[i]-c[i-1];if(d>0)g+=d;else l-=d}return l===0?100:100-100/(1+(g/n)/(l/n))}
+function candle(o,h,l,c){let range=Math.max(h-l,1e-9),body=Math.abs(c-o);return {bull:c>o,bear:c<o,body,range,upper:h-Math.max(o,c),lower:Math.min(o,c)-l,close:c,open:o,high:h,low:l}}
+function resample(a,n){let groups=new Map();for(const z of a){let bucket=Math.floor(z.t/(n*60000))*n*60000;if(!groups.has(bucket))groups.set(bucket,[]);groups.get(bucket).push(z)}let out=[];for(const [t,z] of groups){if(z.length!==n)continue;out.push({t,o:z[0].o,h:Math.max(...z.map(x=>x.h)),l:Math.min(...z.map(x=>x.l)),c:z[z.length-1].c,v:z.every(x=>x.v!=null)?z.reduce((s,x)=>s+x.v,0):null})}return out.sort((a,b)=>a.t-b.t)}
+function analyze(bars,trendBars,tf){
+ const c=bars.map(x=>x.c),last=bars.at(-1),p=bars.at(-2),x=candle(last.o,last.h,last.l,last.c),prev=candle(p.o,p.h,p.l,p.c);
+ let e20=ema(trendBars.map(x=>x.c),20),e50=ema(trendBars.map(x=>x.c),50),trend=e20&&e50?(e20>e50?"BULLISH":e20<e50?"BEARISH":"SIDEWAYS"):"UNKNOWN";
+ let score=0,reasons=[],up=0,down=0;
+ if(trend==="BULLISH"){up+=2;reasons.push("15m EMA20 > EMA50: तेजी का ट्रेंड")} if(trend==="BEARISH"){down+=2;reasons.push("15m EMA20 < EMA50: मंदी का ट्रेंड")}
+ let r=rsi(c),recent=bars.slice(-21,-1),res=Math.max(...recent.map(z=>z.h)),sup=Math.min(...recent.map(z=>z.l));
+ // Candle psychology
+ if(x.bull&&prev.bear&&last.c>p.o&&last.o<p.c){up+=2;reasons.push("Bullish Engulfing")}
+ if(x.bear&&prev.bull&&last.c<p.o&&last.o>p.c){down+=2;reasons.push("Bearish Engulfing")}
+ if(x.lower>x.body*2&&x.upper<x.body&&x.bull){up+=1.5;reasons.push("Hammer / rejection wick")}
+ if(x.upper>x.body*2&&x.lower<x.body&&x.bear){down+=1.5;reasons.push("Shooting Star / rejection wick")}
+ if(x.body/x.range>.68){if(x.bull){up+=1;reasons.push("Strong bullish momentum candle")}else{down+=1;reasons.push("Strong bearish momentum candle")}}
+ if(r>52&&r<72){up+=.8;reasons.push("RSI bullish momentum")} if(r<48&&r>28){down+=.8;reasons.push("RSI bearish momentum")}
+ // S/R and confirmed close breakout
+ if(last.c>res){up+=2;reasons.push("पिछले 20 candles के Resistance के ऊपर close: Confirmed Breakout")}
+ else if(last.c<sup){down+=2;reasons.push("पिछले 20 candles के Support के नीचे close: Confirmed Breakdown")}
+ else if(Math.abs(last.c-res)/(last.c||1)<.0007){reasons.push("Resistance zone के पास")} else if(Math.abs(last.c-sup)/(last.c||1)<.0007){reasons.push("Support zone के पास")}
+ // FVG: three-candle imbalance
+ let a=bars.at(-3),b=bars.at(-2),d=last;
+ if(a&&d.l>a.h){up+=1;reasons.push("Bullish FVG imbalance")} if(a&&d.h<a.l){down+=1;reasons.push("Bearish FVG imbalance")}
+ // order block approximation: last opposite candle before impulse
+ let ob=bars.slice(-6,-1).find(z=>z.c<z.o&&last.c>z.h);
+ if(ob){up+=.8;reasons.push("Bullish Order Block displacement")} 
+ ob=bars.slice(-6,-1).find(z=>z.c>z.o&&last.c<z.l);
+ if(ob){down+=.8;reasons.push("Bearish Order Block displacement")}
+ // liquidity sweep: wick through recent high/low and close back inside
+ let prior=bars.slice(-11,-1),hh=Math.max(...prior.map(z=>z.h)),ll=Math.min(...prior.map(z=>z.l));
+ if(last.h>hh&&last.c<hh){down+=1.4;reasons.push("Buy-side Liquidity Sweep + rejection")}
+ if(last.l<ll&&last.c>ll){up+=1.4;reasons.push("Sell-side Liquidity Sweep + rejection")}
+ // volume / activity confirmation
+ let vols=bars.slice(-21,-1).map(z=>z.v).filter(v=>v!=null),vol=last.v;
+ let volText="वॉल्यूम डेटा उपलब्ध नहीं";
+ if(vol!=null&&vols.length>=10){let av=avg(vols,vols.length);if(vol>av*1.2){if(last.c>last.o)up+=.8;else down+=.8;reasons.push("Volume औसत से 20% अधिक: confirmation")}volText="Reported volume उपलब्ध"}
+ else {let activity=avg(bars.slice(-20).map(z=>(z.h-z.l)/(z.c||1)),20);volText="Range/body activity proxy (वास्तविक volume नहीं)";if(activity)reasons.push("Activity proxy से volatility context")}
+ // Trend-aligned direction only
+ let raw=up-down,dir=raw>0?"CALL":raw<0?"PUT":"NO TRADE";
+ if((trend==="BULLISH"&&dir==="PUT")||(trend==="BEARISH"&&dir==="CALL")){dir="NO TRADE";reasons.push("15m trend के विरुद्ध signal रोका गया")}
+ if(trend==="SIDEWAYS"||trend==="UNKNOWN"){dir="NO TRADE";reasons.push("स्पष्ट 15m trend नहीं")}
+ let strength=Math.min(94,50+Math.abs(raw)*5+Math.min(8,Math.abs(r-50)*.25));
+ let threshold=Number($("filter").value);if(strength<threshold||Math.abs(raw)<2.2)dir="NO TRADE";
+ let green=Math.round(Math.max(5,Math.min(95,50+raw*5))),red=100-green;
+ return {dir,green,red,strength:Math.round(strength),trend,r: r.toFixed(1),reasons,volText,last,tf,sup,res};
+}
+async function fetchPair(pair){
+ let u=new URL("https://api.twelvedata.com/time_series");u.searchParams.set("symbol",pair);u.searchParams.set("interval","1min");u.searchParams.set("outputsize","260");u.searchParams.set("timezone","UTC");u.searchParams.set("order","ASC");u.searchParams.set("apikey",apiKey);
+ let r=await fetch(u);let j=await r.json();if(!r.ok||j.status==="error"||!j.values)throw Error(j.message||"API data नहीं मिला");
+ let arr=j.values.map(z=>({t:Date.parse(z.datetime+"Z"),o:+z.open,h:+z.high,l:+z.low,c:+z.close,v:z.volume==null?null:+z.volume})).filter(z=>Number.isFinite(z.c)&&z.t).sort((a,b)=>a.t-b.t);
+ // Exclude currently forming 1m candle to avoid repainting.
+ let now=Date.now(),closed=arr.filter(z=>z.t+60000<=now);
+ if(closed.length<80)throw Error("पर्याप्त बंद candles नहीं मिलीं ("+closed.length+")");
+ return closed;
+}
+async function runScan(){
+ if(!apiKey){$("status").textContent="पहले Twelve Data API Key डालकर Save करें।";return}
+ $("scan").disabled=true;$("status").textContent="Live data प्राप्त हो रहा है…";
+ let results=[];
+ for(const pair of pairs){
+  try{
+   let one=await fetchPair(pair),five=resample(one,5),fifteen=resample(one,15);
+   let a1=analyze(one,fifteen,"1m"),a5=analyze(five,fifteen,"5m");
+   results.push({pair,a1,a5,stamp:one.at(-1).t});
+  }catch(e){results.push({pair,error:e.message})}
+ }
+ cache=Object.fromEntries(results.map(x=>[x.pair,x]));render(results);
+ $("updated").textContent="अपडेट: "+new Date().toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"});
+ $("status").textContent="Scan पूरा। केवल बंद candles पर विश्लेषण किया गया।";$("scan").disabled=false;
+}
+function render(list){
+ $("cards").innerHTML=list.map(x=>{
+ if(x.error)return `<article class="pair"><b>${x.pair}</b><div class="warn">DATA ERROR: ${x.error}</div></article>`;
+ return `<article class="pair"><div class="pairhead"><b>${x.pair}</b><span class="meta">15m Trend: <b>${x.a1.trend}</b></span></div>${cardSignal("1 मिनट",x.a1)}${cardSignal("5 मिनट",x.a5)}</article>`;
+ }).join("");
+}
+function cardSignal(label,a){
+ let cls=a.dir==="CALL"?"call":a.dir==="PUT"?"put":"none",txt=a.dir==="CALL"?"CALL":a.dir==="PUT"?"PUT":"NO TRADE";
+ let rs=a.reasons.length?a.reasons.map(s=>`<span class="tag">${s}</span>`).join(""):"पर्याप्त पुष्टि नहीं मिली";
+ return `<div style="border-top:1px solid #26374a;margin-top:10px;padding-top:9px"><div class="pairhead"><b>${label}</b><span class="signal ${cls}">${txt}</span></div>
+ <div class="prob"><div><small>अगली Green संभावना ${a.green}%</small><div class="bar"><i style="width:${a.green}%"></i></div></div><div><small>अगली Red संभावना ${a.red}%</small><div class="bar red"><i style="width:${a.red}%"></i></div></div></div>
+ <div class="meta">Confidence score: ${a.strength}% • RSI: ${a.r} • Support: ${a.sup.toFixed(5)} • Resistance: ${a.res.toFixed(5)}<br>${a.volText}</div><div class="reason"><b>सिग्नल का आधार:</b><br>${rs}</div></div>`;
+}
+</script>
+
+<script>
+if("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+}
+let deferredInstall=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;const b=document.getElementById("install");b.hidden=false;b.onclick=async()=>{deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;b.hidden=true;};});
+</script>
+
+</body></html>
