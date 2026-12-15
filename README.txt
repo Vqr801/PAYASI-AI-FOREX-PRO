@@ -1,10 +1,14 @@
-PAYASI AI FOREX PRO - GitHub Pages upload
+PAYASI AI FOREX PRO - UPDATED GITHUB PAGES PACKAGE
 
 1. Extract this ZIP file.
-2. Upload ALL files inside this folder directly to the ROOT of the new repository (not the ZIP itself, and not an extra nested folder).
-3. Keep these files together: index.html, manifest.webmanifest, sw.js, icon-192.png, icon-512.png.
-4. In GitHub: Settings > Pages > Deploy from a branch > main > /(root) > Save.
+2. Upload ALL 6 files directly to the ROOT of the new repository (not the ZIP and not an extra nested folder).
+3. Files: index.html, manifest.webmanifest, sw.js, icon-192.png, icon-512.png, README.txt.
+4. GitHub Settings > Pages > Deploy from a branch > main > /(root) > Save.
 5. Open https://YOUR-USERNAME.github.io/PAYASI-AI-FOREX-PRO/ in Chrome.
-6. Enter your own Twelve Data API key in the app and press Key Save.
+6. Enter your Twelve Data API key and press Key Save.
 
-Note: The app requests live 1-minute OHLC data from Twelve Data. API plan limits/CORS/network restrictions can affect data. The displayed probability is a technical heuristic, not a verified win rate.
+PAIR DISPLAY IS SPLIT INTO TWO SECTIONS:
+Part 1: EUR/USD, GBP/USD, USD/JPY
+Part 2: AUD/USD, USD/CHF
+
+The app uses live 1-minute OHLC from Twelve Data and derives 5-minute candles. Fifteen-minute trend is used as the direction filter. API plan limits, CORS/network restrictions can affect data. Probability is a technical heuristic, not a verified win rate. Spot FX volume is not centralized; do not interpret proxy activity as actual traded volume.
